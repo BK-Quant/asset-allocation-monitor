@@ -441,7 +441,8 @@ def calc_HANMI_DYNAMIC_AGGRESSIVE(ps, idx, prev_holdings=None):
     2) 매수: 남은 보유 외 종목 중 200일 이평 위(상향)인 것을 (1개월+3개월 수익률)
        내림차순으로 정렬해, 최대 보유 종목 수(2)까지 빈 자리만큼 새로 편입 — 유니버스
        9종목 중 모멘텀이 가장 센 상위 2개만 담는 구조.
-    3) 최종 보유 종목에 균등비중(1/N, 보통 50%씩) — 안정형과 달리 현금 잔여 없이 항상 풀인베스트."""
+    3) 보유 종목마다 고정 50%(=1/MAX_HOLDINGS). 1종목만 보유하면 나머지 50%는 현금(무이자)으로
+       비워둔다 — 젠포트 원본 규칙(브라이언 확인 2026-12-02). 이전엔 1/보유수라 1종목 100%였음."""
     prev_holdings = prev_holdings or set()
 
     still_held = set()
@@ -469,7 +470,7 @@ def calc_HANMI_DYNAMIC_AGGRESSIVE(ps, idx, prev_holdings=None):
     final_holdings = still_held | set(new_buys)
     if not final_holdings:
         return {}
-    w = 1 / len(final_holdings)
+    w = 1 / HANMI_DYNAMIC_AGGRESSIVE_MAX_HOLDINGS  # 종목당 고정 50%, 빈 슬롯은 현금
     return {t: w for t in final_holdings}
 
 
@@ -522,7 +523,8 @@ def simulate_hanmi_aggressive_daily(ps, upto_idx, min_history_days=252):
                 held.add(c["ticker"])
 
         if idx in month_end_set:
-            snapshots[idx] = {t: 1 / len(held) for t in held} if held else {}
+            # 종목당 고정 50%(빈 슬롯은 현금) — 젠포트 원본 규칙, 2026-12-02 브라이언 확인
+            snapshots[idx] = {t: 1 / HANMI_DYNAMIC_AGGRESSIVE_MAX_HOLDINGS for t in held} if held else {}
     return snapshots
 
 
@@ -1078,7 +1080,7 @@ STRATEGY_DESCRIPTIONS = {
     "KOALLWEATHER2_GROWTH": "K-올웨더(마연굴)(위험감내도별 예시 표 중 성장형). KODEX 미국S&P500TR 24%, ACE KRX금현물 19%, RISE/KBSTAR KIS국고채30년Enhanced 14%, KOSEF 200TR 8%, KODEX 차이나CSI300 8%, KODEX 인도Nifty50 8%, KODEX 미국채10년선물 7%, ACE 미국30년국채액티브(H) 7%, TIGER KOFR금리액티브(합성) 5%로 고정 배분.",
     "HANMI_STATIC": "한미정적자산배분. TIGER 200 25%, TIGER 미국S&P500 25%, ACE KRX금현물 20%, TIGER 미국채10년선물 6.25%, ACE 국고채10년 6.25%, PLUS 국고채30년액티브 6.25%, PLUS 미국채30년액티브 6.25%, TIGER 미국달러단기채권액티브 2.5%, KODEX 머니마켓액티브 2.5%로 고정 배분.",
     "HANMI_DYNAMIC_STABLE": "한미동적-안정형. 8종목 유니버스(KOSEF 국고채10년, TIGER 미국채10년선물, TIGER 미국달러단기채권액티브, TIGER 미국S&P500, TIGER 미국나스닥100, ACE KRX금현물, KODEX 200, KODEX 코스닥150) 각각에 동일비중 12.5%(=100%/8)를 배정하되, 종가가 120일 이동평균 이상인 종목만 보유한다(그 미만이면 매수하지 않고 비중을 비워둠 — 현금 대체 없음). 매달 그 시점의 종가로 다시 판단하므로, 120일 이동평균을 웃도는 동안은 계속 보유하고 밑돌면 보유를 정리한다.",
-    "HANMI_DYNAMIC_AGGRESSIVE": "한미동적-공격형. 9종목 유니버스(TIGER 미국나스닥100, TIGER 미국S&P500, KODEX 코스닥150, KODEX 200, ACE KRX금현물, KOSEF 국고채10년, TIGER 미국채10년선물, KOSEF 미국달러선물, TIGER 머니마켓액티브) 중 종가가 200일 이동평균 위인 종목만 후보로 삼아 (1개월+3개월 수익률)이 가장 강한 상위 2종목만 매수(종목당 50%). 매도(150일 이동평균 이탈)는 거래일마다 체크해 하루만 이탈해도 즉시 매도하고, 빈 자리는 그 달 월말 종가로 결정해 다음 달 첫 거래일에 체결 — 매수·매도 기준선이 달라 지난달 보유 여부를 기억하는 이력 기반 전략(2026-08-01 젠포트 실화면 대조 검증 완료: 2026-07-31 기준 전액 현금 일치).",
+    "HANMI_DYNAMIC_AGGRESSIVE": "한미동적-공격형. 9종목 유니버스(TIGER 미국나스닥100, TIGER 미국S&P500, KODEX 코스닥150, KODEX 200, ACE KRX금현물, KOSEF 국고채10년, TIGER 미국채10년선물, KOSEF 미국달러선물, TIGER 머니마켓액티브) 중 종가가 200일 이동평균 위인 종목만 후보로 삼아 (1개월+3개월 수익률)이 가장 강한 상위 2종목만 매수(종목당 50% 고정 — 1종목만 보유 중이면 나머지 50%는 현금). 매도(150일 이동평균 이탈)는 거래일마다 체크해 하루만 이탈해도 즉시 매도하고, 빈 자리는 그 달 월말 종가로 결정해 다음 달 첫 거래일에 체결 — 매수·매도 기준선이 달라 지난달 보유 여부를 기억하는 이력 기반 전략(2026-08-01 젠포트 실화면 대조 검증 완료: 2026-07-31 기준 전액 현금 일치).",
     "HANMI_STATIC_R1": "한미정적자산배분에 R1 채권 필터를 더한 개선판. 고정비중(TIGER 200 25%, TIGER 미국S&P500 25%, ACE KRX금현물 20%, 채권 4종 각 6.25%, TIGER 미국달러단기채권액티브 2.5%, KODEX 머니마켓액티브 2.5%)은 그대로 두고, 채권 4종(TIGER 미국채10년선물·ACE 국고채10년·PLUS 국고채30년액티브·PLUS 미국채30년액티브)만 매달 13612W 모멘텀(1·3·6·12개월 수익률에 12·4·2·1 가중)을 계산해 음수인 종목의 비중을 현금(CD/MMF, 여기서는 KODEX 머니마켓액티브로 표시)으로 옮긴다. 상장 1년 미만이라 13612W를 못 구하는 종목은 판정하지 않고 보유.",
     "KOALLWEATHER1_R2": "K-글로벌 자산배분에 R2 필터를 더한 개선판. 고정비중(주식 50%·대체 15%·채권 35%)에서 주식·섹터·채권 ETF 각각의 13612W 모멘텀(1·3·6·12개월 수익률에 12·4·2·1 가중)이 음수면 그 비중을 현금(CD/MMF, 여기서는 KODEX 머니마켓액티브로 표시)으로 옮긴다. ACE KRX금현물은 판정하지 않고 항상 보유. 매달 전월 말 종가로 판정. 상장 1년 미만이라 13612W를 못 구하는 종목은 판정하지 않고 보유.",
     "HANMI_DYNAMIC_STABLE_R3": "한미동적-안정형 개선판(R3). 같은 8종목(KOSEF 국고채10년, TIGER 미국채10년선물, TIGER 미국달러단기채권액티브, TIGER 미국S&P500, TIGER 미국나스닥100, ACE KRX금현물, KODEX 200, KODEX 코스닥150)에 각 12%를 배정한다. 주식·채권 6종은 매달 13612W 모멘텀(1·3·6·12개월 수익률에 12·4·2·1 가중)이 음수면 현금으로 비우고, 금(ACE KRX금현물)과 달러(TIGER 미국달러단기채권액티브)는 판정 없이 항상 보유한다. 비운 몫과 기본 4%는 현금(CD/MMF, 여기서는 KODEX 머니마켓액티브로 표시). 원형 대비 바뀐 점: 120일선 → 13612W, 매일 판정 → 월 1회, 금·달러 상시 보유, 노는 현금에 이자.",
